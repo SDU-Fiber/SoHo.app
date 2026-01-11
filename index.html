@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SoHo Cloud Intelligence</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js";
+        import { getFirestore, collection, addDoc, onSnapshot, enableIndexedDbPersistence } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
+
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const auth = getAuth(app);
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'soho-stable-final';
+
+        // تفعيل وضع العمل بدون إنترنت (Offline Mode)
+        try {
+            await enableIndexedDbPersistence(db);
+        } catch (err) {
+            console.warn("Persistence not available");
+        }
+
+        window.leads = [];
+        window.isAdmin = false;
+
+        async function init() {
+            try {
+                await signInAnonymously(auth);
+                document.getElementById('st').innerText = "● LIVE";
+                const q = collection(db, 'artifacts', appId, 'public', 'data', 'leads');
+                onSnapshot(q, (snap) => {
+                    window.leads = snap.docs.map(doc => ({id: doc.id, ...doc.data()}));
+                    if(window.isAdmin) { renderStats(); renderList(); }
+                });
+            } catch (e) {
+                document.getElementById('st').innerText = "● OFFLINE";
+            }
+        }
+        window.saveLead = async (data) => addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'leads'), data);
+        window.onload = init;
+    </script>
+    <style>
+        body { font-family: sans-serif; background: #05070a; color: white; -webkit-tap-highlight-color: transparent; }
+        .voda-red { background: #E60000; }
+        .input-st { background: #0f1219; border: 1px solid #1f2937; width: 100%; border-radius: 12px; padding: 14px; color: white; outline: none; margin-bottom: 12px; }
+    </style>
+</head>
+<body class="p-5">
+    <div id="st" class="fixed top-4 right-4 text-[9px] font-bold text-gray-500 uppercase">Connecting...</div>
+
+    <div id="login" class="max-w-sm mx-auto mt-20 text-center">
+        <h1 class="text-5xl font-black text-red-600 mb-10">SoHo</h1>
+        <input type="text" id="u" placeholder="Admin Username" class="input-st">
+        <input type="password" id="p" placeholder="Password" class="input-st">
+        <button onclick="login()" class="w-full voda-red p-4 rounded-xl font-bold mb-4">LOGIN ADMIN</button>
+        <button onclick="go(false)" class="text-gray-500 text-xs">Staff Entry (Add Lead)</button>
+    </div>
+
+    <div id="app" class="hidden max-w-sm mx-auto">
+        <div id="nav" class="hidden flex gap-2 mb-6">
+            <button onclick="tab('f')" class="flex-1 bg-red-600 p-2 rounded-lg text-xs font-bold">NEW</button>
+            <button onclick="tab('l')" class="flex-1 bg-gray-800 p-2 rounded-lg text-xs font-bold">HISTORY</button>
+            <button onclick="tab('s')" class="flex-1 bg-gray-800 p-2 rounded-lg text-xs font-bold">STATS</button>
+        </div>
+
+        <div id="tab-f" class="bg-[#0f1219] p-6 rounded-2xl shadow-xl border border-white/5">
+            <h2 class="mb-4 font-bold text-sm">Add Client Lead</h2>
+            <form onsubmit="send(event)">
+                <input id="n" placeholder="Client Name" required class="input-st">
+                <input id="ph" placeholder="Phone" required class="input-st">
+                <input id="ad" placeholder="Advisor" required class="input-st">
+                <input type="date" id="dt" required class="input-st">
+                <textarea id="nt" placeholder="Notes..." class="input-st h-24"></textarea>
+                <button id="sb" class="w-full voda-red p-4 rounded-xl font-bold">SUBMIT LEAD</button>
+            </form>
+        </div>
+
+        <div id="tab-l" class="hidden space-y-2"></div>
+        <div id="tab-s" class="hidden bg-[#0f1219] p-6 rounded-2xl h-80"><canvas id="c"></canvas></div>
+    </div>
+
+    <script>
+        document.getElementById('dt').valueAsDate = new Date();
+        function login() {
+            if(document.getElementById('u').value==='admin' && document.getElementById('p').value==='VFqatar@123') {
+                window.isAdmin = true;
+                document.getElementById('nav').classList.remove('hidden');
+                go(true);
+            } else alert("Invalid");
+        }
+        function go(adm) {
+            document.getElementById('login').style.display = 'none';
+            document.getElementById('app').classList.remove('hidden');
+            if(adm) tab('s');
+        }
+        function tab(t) {
+            ['f','l','s'].forEach(id => document.getElementById('tab-'+id).classList.add('hidden'));
+            document.getElementById('tab-'+t).classList.remove('hidden');
+            if(t==='l') renderList();
+            if(t==='s') renderStats();
+        }
+        async function send(e) {
+            e.preventDefault();
+            const b = document.getElementById('sb');
+            b.innerText = "Syncing..."; b.disabled = true;
+            try {
+                await window.saveLead({
+                    name: document.getElementById('n').value,
+                    phone: document.getElementById('ph').value,
+                    advisor: document.getElementById('ad').value,
+                    leadDate: document.getElementById('dt').value,
+                    feedback: document.getElementById('nt').value,
+                    status: "New", ts: Date.now()
+                });
+                alert("Success!"); e.target.reset();
+                document.getElementById('dt').valueAsDate = new Date();
+            } catch(err) { alert("Network Busy - Saved Locally"); }
+            b.innerText = "SUBMIT LEAD"; b.disabled = false;
+        }
+        function renderList() {
+            const l = document.getElementById('tab-l'); l.innerHTML = '';
+            window.leads.forEach(i => {
+                l.innerHTML += `<div class="bg-white/5 p-4 rounded-xl border-l-2 border-red-600">
+                    <p class="text-[10px] text-red-500">${i.leadDate}</p>
+                    <p class="font-bold text-sm">${i.name}</p>
+                </div>`;
+            });
+        }
+        let chart = null;
+        function renderStats() {
+            const ctx = document.getElementById('c');
+            if(chart) chart.destroy();
+            chart = new Chart(ctx, { type:'doughnut', data:{ labels:['Total'], datasets:[{data:[window.leads.length], backgroundColor:['#E60000'], borderWidth:0}] }, options:{maintainAspectRatio:false}});
+        }
+    </script>
+</body>
+</html>
